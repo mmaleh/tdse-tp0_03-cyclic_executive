@@ -1,0 +1,30 @@
+﻿Aquí tienes un análisis y explicación del funcionamiento de los tres archivos de código fuente. Estos archivos están diseñados para trabajar en conjunto en la programación de microcontroladores de la familia STM32 (basados en arquitecturas ARM Cortex-M), proporcionando abstracción de hardware y herramientas para la medición y gestión del tiempo.
+board.h (Abstracción de Hardware)
+Este archivo actúa como un archivo de configuración y una capa de abstracción para el hardware. Su objetivo es que el código principal sea portable entre diferentes placas de desarrollo.
+* Selección de placa: Define una serie de macros numéricas para identificar diversas placas de las familias STM32 Nucleo y Discovery (ej. NUCLEO_F103RC, STM32F429I_DISC1). La placa activa se selecciona configurando la macro BOARD.
+* Mapeo de pines condicional: Utiliza directivas de compilación condicional (#if) para asignar etiquetas genéricas a componentes físicos dependiendo de la placa elegida.
+* Definición de periféricos: Asigna nombres estándar como BTN_A_PIN (para un botón) y LED_A_PIN (para un LED) a los puertos (ej. B1_GPIO_Port) y pines (ej. B1_Pin) reales del microcontrolador.
+* Lógica de estados: Define qué nivel lógico (alto o bajo, GPIO_PIN_SET o GPIO_PIN_RESET) corresponde a las acciones de presionar un botón (BTN_A_PRESSED), soltarlo (BTN_A_HOVER), o encender/apagar un LED (LED_A_ON, LED_A_OFF). Esto soluciona el problema de que diferentes placas pueden tener botones configurados con resistencias pull-up o pull-down.
+________________
+
+
+dwt.h (Medición de Tiempo por Hardware)
+Este encabezado proporciona funciones para medir de forma extremadamente precisa el tiempo de ejecución y contar ciclos de reloj utilizando el periférico DWT (Data Watchpoint and Trace), exclusivo de los núcleos ARM Cortex. Es una herramienta ideal para profiling (medir cuánto tarda en ejecutarse una porción de código).
+* Funciones Inline: Todas las funciones están declaradas como static inline y utilizan el atributo __attribute__((always_inline)) para evitar la sobrecarga de saltos a funciones y garantizar la máxima velocidad de ejecución.
+* Control del hardware: Incluye funciones para inicializar (cycle_counter_init), habilitar (cycle_counter_enable) y deshabilitar (cycle_counter_disable) el hardware de trazado modificando los registros de control como CoreDebug->DEMCR y DWT->CTRL.
+* Lectura del contador: Permite reiniciar el contador a cero (cycle_counter_reset) y leer los ciclos acumulados directamente desde el registro DWT->CYCCNT mediante la función cycle_counter_get.
+* Conversión a tiempo: La función cycle_counter_get_time_us convierte la cantidad de ciclos de reloj transcurridos a microsegundos, dividiendo el valor por la frecuencia del sistema en MHz (SystemCoreClock / 1000000).
+* Ejemplo de uso: Contiene un bloque de comentarios que muestra cómo utilizar estas funciones en conjunto con el encendido/apagado de un pin GPIO para medir la duración de un evento.
+________________
+
+
+systick.c (Retardos Bloqueantes)
+Este archivo implementa una función de retardo (delay) basada en el SysTick, un temporizador del sistema de 24 bits integrado en todos los procesadores ARM Cortex-M.
+* Función de retardo: Define la función systick_delay_us(uint32_t delay_us), la cual detiene (bloquea) la ejecución del programa durante la cantidad de microsegundos solicitados.
+* Cálculo de ticks: Primero calcula la cantidad de cuentas de reloj necesarias (target) multiplicando los microsegundos deseados por los ciclos de reloj por microsegundo (SystemCoreClock / 1000000UL).
+* Bucle de espera y Wrap-around: Utiliza un bucle infinito while(1) que constantemente lee el valor decreciente del SysTick en el registro SysTick->VAL.
+* Manejo de reinicio del contador: Implementa lógica (if (current <= start)) para detectar si el contador llegó a cero y se recargó. Si esto ocurre, calcula correctamente el tiempo transcurrido sumando el valor de recarga (SysTick->LOAD). El bucle finaliza con un break una vez que el tiempo transcurrido (elapsed) es mayor o igual al objetivo (target).
+________________
+
+
+¿Te gustaría que te muestre un ejemplo de cómo integrar un programa principal (main.c) utilizando las funciones del DWT y el botón/LED definidos en board.h?

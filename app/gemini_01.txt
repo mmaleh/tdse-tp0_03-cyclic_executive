@@ -1,0 +1,29 @@
+﻿Aquí tienes un análisis del funcionamiento de los archivos proporcionados y la evolución detallada de las variables que mencionas.
+El código fuente implementa un sistema embebido Bare Metal (sin sistema operativo tradicional) utilizando una arquitectura de Ejecutivo Cíclico disparado por eventos de tiempo (Time-Triggered) con un periodo base de 1 milisegundo.
+Análisis de los archivos fuente
+* main.c: Es el punto de entrada de la aplicación. Se encarga de la configuración a bajo nivel: inicializa la capa HAL, configura el reloj del sistema (SystemClock) y los periféricos (GPIO y USART2). Luego, llama a la función de configuración de la aplicación app_init() y entra en un bucle infinito while(1) donde ejecuta continuamente la función principal app_update().
+* stm32f1xx_it.c: Contiene las Rutinas de Servicio de Interrupción (ISR) del microcontrolador. La más relevante para la lógica de la aplicación es SysTick_Handler(), la cual es disparada por el temporizador del sistema (típicamente cada 1 ms). Esta función incrementa el tick base del HAL y llama a los manejadores de interrupción asociados.
+* app.c: Contiene el núcleo del planificador (scheduler). Define una lista de tareas (task_cfg_list) y una estructura de datos para almacenar el rendimiento de cada una (task_dta_list). Gestiona la ejecución condicional de las tareas basándose en el conteo de ticks y pone al microcontrolador en modo de bajo consumo (Sleep) cuando finaliza el procesamiento necesario del ciclo actual.
+* task_a.c y task_b.c: Representan dos tareas de la aplicación. task_a se presenta como un ejemplo de "código bloqueante" (usando bucles for pesados o HAL_Delay), mientras que task_b es un "código no bloqueante" (usando máquinas de estado o chequeos rápidos de HAL_GetTick()). Ambas implementan funciones de inicialización y actualización (task_x_init y task_x_update).
+________________
+
+
+Evolución de las Variables
+A continuación se detalla cómo evolucionan las variables solicitadas desde el arranque y durante las sucesivas ejecuciones de la aplicación:
+1. g_app_tick_cnt
+Esta variable actúa como un semáforo contador (o bandera de eventos pendientes) gestionado por la interrupción de tiempo.
+* Inicialización: Al ejecutarse app_init() en app.c, el código deshabilita temporalmente las interrupciones por seguridad e inicializa g_app_tick_cnt en 0 (definido por G_APP_TICK_CNT_INI).
+* Evolución:
+   * Se incrementa en 1 cada vez que ocurre la interrupción de tiempo a través de la función HAL_SYSTICK_Callback() (llamada internamente por la interrupción SysTick).
+   * Dentro de app_update(), se evalúa si es mayor a 0. Si lo es, significa que ha transcurrido un nuevo milisegundo; la variable se decrementa en 1 y permite que el ciclo principal de las tareas se ejecute (b_time_update_required = true).
+2. g_app_runtime_us
+Acumula el tiempo de procesamiento total gastado por todas las tareas de forma conjunta durante un ciclo del planificador.
+* Unidad de medida: Microsegundos ($\mu s$).
+* Inicialización: Se establece en 0 al inicio del ciclo de procesamiento dentro de app_update(), justo antes de comenzar a recorrer la lista de tareas.
+* Evolución: Dentro del bucle for de app_update(), a medida que cada tarea se ejecuta, su tiempo particular de ejecución (medido en microsegundos y guardado en LET o Last Execution Time) se suma a esta variable (g_app_runtime_us += task_dta_list[index].LET). Al finalizar el recorrido de todas las tareas, contendrá el tiempo total consumido durante ese "tick" específico.
+3. task_dta_list[index].WCET
+Registra el Tiempo de Ejecución en el Peor Caso (Worst-Case Execution Time) histórico para cada tarea individual apuntada por index.
+* Unidad de medida: Microsegundos ($\mu s$).
+* Inicialización: Durante app_init(), dentro del bucle que recorre la configuración de las tareas, se establece en 0 (constante TASK_X_WCET_INI).
+* Evolución: En cada ejecución del bucle general dentro de app_update(), después de que la tarea termina de ejecutarse, se mide su tiempo y se guarda en task_dta_list[index].LET. Inmediatamente después, el planificador evalúa: si el tiempo actual LET es estrictamente mayor que el valor almacenado actualmente en WCET, este último se sobrescribe con el nuevo LET (task_dta_list[index].WCET = task_dta_list[index].LET). De esta manera, el valor sólo crecerá a lo largo del tiempo, almacenando permanentemente el pico más alto de demora que haya experimentado esa tarea.
+________________
